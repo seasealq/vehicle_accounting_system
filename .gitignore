@@ -34,6 +34,7 @@ LAB5_STEPS.md
 LAB6_STEPS.md
 LAB7_STEPS.md
 LAB8_STEPS.md
+LAB9_STEPS.md
 
 # Локальные данные демонстрации и приватные вложения
 *.sqlite3
@@ -41,3 +42,4 @@ LAB8_STEPS.md
 *.sqlite3-wal
 *.sqlite3-shm
 private_data/
+reports/lab9/

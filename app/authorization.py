@@ -11,6 +11,7 @@ from app.repositories.requests import RequestRepository
 from app.auth import AuthService
 from app.storage.files import FileStore
 from app.validation import ValidatedRequest
+from app.crypto_fields import ProtectedFieldError, decrypt_private_note, encrypt_private_note
 
 
 PERMISSIONS: dict[str, frozenset[str]] = {
@@ -53,6 +54,8 @@ class AccessService:
         resolve_session: Callable[[str], int | None],
         *,
         files: FileStore | None = None,
+        data_keys: dict[str, bytes] | None = None,
+        write_key_id: str = "lab-k1",
     ) -> None:
         self.database = Path(database)
         if not callable(resolve_session):
@@ -62,6 +65,8 @@ class AccessService:
             raise ValueError("AuthService и AccessService должны использовать одну SQLite-БД")
         self.resolve_session = resolve_session
         self.files = files
+        self.data_keys = dict(data_keys or {})
+        self.write_key_id = write_key_id
 
     @staticmethod
     def initialize(database: Path) -> None:
@@ -125,8 +130,15 @@ class AccessService:
         token: str,
         request: ValidatedRequest,
         content: bytes | None = None,
+        private_note: str | None = None,
     ) -> int:
         """Создать заявку по v0.5-контракту; владельца и отдел задаёт сервер."""
+        if private_note is not None and (
+            type(private_note) is not str
+            or not private_note.strip()
+            or len(private_note.encode("utf-8")) > 2000
+        ):
+            raise ValueError("Заметка должна содержать от 1 до 2000 байт UTF-8")
         file_id: str | None = None
         try:
             with self._operation(token, "request.create") as (db, user):
@@ -156,7 +168,19 @@ class AccessService:
                         user["department_id"],
                     ),
                 )
-                return int(cursor.lastrowid)
+                request_id = int(cursor.lastrowid)
+                if private_note is not None:
+                    key = self.data_keys.get(self.write_key_id)
+                    if key is None:
+                        raise ProtectedFieldError("Защищенное поле недоступно")
+                    encrypted = encrypt_private_note(
+                        private_note, request_id, self.write_key_id, key
+                    )
+                    db.execute(
+                        "UPDATE requests SET private_note = ? WHERE id = ?",
+                        (encrypted, request_id),
+                    )
+                return request_id
         except Exception:
             if file_id is not None and self.files is not None:
                 self.files.remove(file_id)
@@ -171,7 +195,22 @@ class AccessService:
                 # Для обычного пользователя чужая и отсутствующая заявки
                 # неразличимы; никаких полей до этого решения не возвращается.
                 raise AccessDenied("Операция недоступна")
-            return dict(row)
+            result = dict(row)
+            result.pop("private_note", None)
+            return result
+
+    def read_private_note(self, token: str, request_id: int) -> str:
+        """Сначала проверить сеанс, роль и владельца, затем расшифровать поле."""
+        request_id = self._check_id(request_id)
+        with self._operation(token, "request.read") as (db, user):
+            row = db.execute(
+                "SELECT id, owner_id, private_note FROM requests WHERE id = ?", (request_id,)
+            ).fetchone()
+            if row is None or (user["role"] == "user" and row["owner_id"] != user["id"]):
+                raise AccessDenied("Операция недоступна")
+            if row["private_note"] is None:
+                raise ProtectedFieldError("Защищенное поле недоступно")
+            return decrypt_private_note(row["private_note"], int(row["id"]), self.data_keys)
 
     def close_request(self, token: str, request_id: int) -> None:
         """Атомарно перевести только новую заявку в закрытое состояние."""

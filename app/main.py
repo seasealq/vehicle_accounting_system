@@ -1,5 +1,7 @@
 """Точка запуска системы учета транспортных средств."""
 
+import sys
+
 from app.config import load_settings
 
 
@@ -8,11 +10,16 @@ def build_startup_message(app_name: str, app_env: str) -> str:
     return f"{app_name}: приложение запущено в режиме {app_env}"
 
 
-def main() -> None:
+def main() -> int:
     """Запустить приложение."""
-    settings = load_settings()
+    try:
+        settings = load_settings()
+    except RuntimeError as error:
+        print(f"Ошибка конфигурации: {error}", file=sys.stderr)
+        return 2
     print(build_startup_message(settings.app_name, settings.app_env))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

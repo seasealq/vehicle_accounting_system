@@ -1,5 +1,7 @@
 # Авторизация заявок v0.8
 
+Дополнение v0.9: поле `requests.private_note` и его проверку AES-GCM см. в [защите конфиденциального поля](pr9-secrets.md). Таблица разрешений v0.8 не менялась.
+
 ## Границы модели
 
 `AuthService` v0.7 отвечает за проверку пароля, выдачу и отзыв сеанса. `AccessService` (`app/authorization.py`) использует `AuthService.resolve(token)` как адаптер `resolve_session(token) -> int | None`: клиентский `user_id` не принимается. После подтверждения сессии сервис читает актуальные `active`, `role` и `department_id` из SQLite при каждом обращении.

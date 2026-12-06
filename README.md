@@ -19,6 +19,7 @@
 - Python 3.11 or newer;
 - Git;
 - python-dotenv;
+- cryptography 46.0.7;
 - pytest.
 
 ## Структура проекта
@@ -34,7 +35,7 @@
 
 1. Создать и активировать виртуальное окружение: `python3 -m venv .venv` и `source .venv/bin/activate`.
 2. Установить зависимости: `python -m pip install -r requirements.txt`.
-3. Скопировать `.env.example` в `.env` и заменить `APP_SECRET_KEY` случайным значением длиной не менее 32 символов.
+3. Скопировать `.env.example` в `.env`, задать `APP_SECRET_KEY` случайным значением длиной не менее 32 символов и создать локальный ключ `PR9_DATA_KEY_HEX` по инструкции в `docs/pr9-secrets.md`.
 4. Выполнить запуск: `python -m app.main`.
 
 ## Тестирование
@@ -72,6 +73,12 @@
 Перед использованием вызовите `AccessService.initialize(database)`, затем создайте `AuthService` и `AccessService` с тем же путём к SQLite-файлу. Миграция повторно запускается и сохраняет старые строки, хеши, сеансы и поля; старые заявки получают `legacy`, а владелец/подразделение остаются неизвестными (`NULL`). Отдельные заполненные БД автоматически не сливаются. В репозитории локальных файлов SQLite нет.
 
 Безопасная демонстрация на временных данных: `.venv/bin/python demo_v08.py --all`; режимы `--rbac`, `--ownership`, `--role-change`, `--sessions`, `--variant-19`. Архитектура, миграция и ограничения: `docs/authorization.md`, `docs/authorization_flow.mmd`, `docs/authorization_variant19.mmd`. Автотесты: `.venv/bin/python -m pytest -q`. Настоящие терминальные снимки и итоговый отчёт №8 хранятся в `reports/lab8/`.
+
+## Версия v0.9 — защита конфиденциального поля и секреты
+
+`requests.private_note` хранится в AES-256-GCM формате `v1.lab-k1.<base64>` с AAD по версии, key id, полю и серверному ID записи. `AccessService.read_private_note()` проверяет действующий сеанс, роль `request.read` и доступ к заявке до расшифрования; общий `read_request()` не возвращает ciphertext. В текущем CLI сетевого API нет. Конфигурация старта требует `PR9_DATA_KEY_HEX` из 64 hex символов; локальное создание ключа и модель ротации `lab-k1` → `lab-k2` описаны в `docs/pr9-secrets.md`.
+
+Эксперименты A/B и временные тесты X.509: `PR9_DATA_KEY_HEX="$(cat "$HOME/Library/Application Support/vehicle_accounting_system/pr9-lab-k1.hex")" .venv/bin/python experiment_pr9.py`. Скрипт создаёт локальные `reports/lab9/experiments.csv` и `reports/lab9/protocol.json`; PEM-ключи сертификатов создаются только во временном каталоге. Автотесты: `.venv/bin/python -m pytest -q`.
 
 ## Состояние версии v0.2
 

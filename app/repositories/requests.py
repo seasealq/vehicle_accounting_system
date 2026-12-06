@@ -56,6 +56,7 @@ class RequestRepository:
                         CHECK(status IN ('new', 'closed', 'legacy')),
                     department_id TEXT
                         CHECK(department_id IS NULL OR length(trim(department_id)) > 0),
+                    private_note TEXT,
                     CHECK(
                         (attachment_key IS NULL AND file_id IS NULL)
                         OR
@@ -73,6 +74,7 @@ class RequestRepository:
                 "owner_id": owner_column,
                 "status": "TEXT NOT NULL DEFAULT 'legacy' CHECK(status IN ('new', 'closed', 'legacy'))",
                 "department_id": "TEXT CHECK(department_id IS NULL OR length(trim(department_id)) > 0)",
+                "private_note": "TEXT",
             }
             for name, declaration in additions.items():
                 if name not in columns:

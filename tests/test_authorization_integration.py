@@ -141,7 +141,8 @@ class AuthorizationIntegrationTests(unittest.TestCase):
         self.assertIsNone(request_row[8])  # owner_id remains unknown, never fabricated
         self.assertEqual(request_row[9], "legacy")
         self.assertIsNone(request_row[10])
-        self.assertTrue({"title", "description", "category", "priority", "attachment_key", "file_id", "owner_id", "status", "department_id"} <= request_columns)
+        self.assertIsNone(request_row[11])
+        self.assertTrue({"title", "description", "category", "priority", "attachment_key", "file_id", "owner_id", "status", "department_id", "private_note"} <= request_columns)
 
     def test_client_cannot_supply_server_owned_fields(self):
         payload = {
@@ -175,6 +176,38 @@ class AuthorizationIntegrationTests(unittest.TestCase):
         stored = self.requests.get(request_id)
         self.assertEqual(stored["attachment_key"], "vehicle_photo")
         self.assertEqual(files.read(stored["file_id"]), contents)
+
+    def test_private_note_is_encrypted_and_authorization_precedes_decryption(self):
+        from app.crypto_fields import ProtectedFieldError
+
+        self.auth.register("secretowner", "LongTrainingPassphraseSecret!")
+        self.auth.register("secretother", "LongTrainingPassphraseOther!")
+        owner_token = self.auth.login("secretowner", "LongTrainingPassphraseSecret!")
+        other_token = self.auth.login("secretother", "LongTrainingPassphraseOther!")
+        self.assertIsNotNone(owner_token)
+        self.assertIsNotNone(other_token)
+        data_key = bytes(range(32))
+        access = AccessService(self.path, self.auth.resolve, data_keys={"lab-k1": data_key})
+        request_id = access.create_request(
+            owner_token,
+            valid_request("Заметка по заявке"),
+            private_note="Синтетическая закрытая заметка",
+        )
+        with sqlite3.connect(self.path) as db:
+            stored = db.execute("SELECT private_note FROM requests WHERE id=?", (request_id,)).fetchone()[0]
+        self.assertTrue(stored.startswith("v1.lab-k1."))
+        self.assertNotIn("Синтетическая закрытая заметка", stored)
+        self.assertNotIn("private_note", access.read_request(owner_token, request_id))
+        self.assertEqual(access.read_private_note(owner_token, request_id), "Синтетическая закрытая заметка")
+        with self.assertRaises(AccessDenied):
+            access.read_private_note(other_token, request_id)
+        with sqlite3.connect(self.path) as db:
+            other_id = db.execute("SELECT id FROM users WHERE login='secretother'").fetchone()[0]
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (other_id,))
+        with self.assertRaises(AccessDenied):
+            access.read_private_note(other_token, request_id)
+        with self.assertRaises(ProtectedFieldError):
+            AccessService(self.path, self.auth.resolve, data_keys={"lab-k1": bytes([255]) * 32}).read_private_note(owner_token, request_id)
 
 
 if __name__ == "__main__":
