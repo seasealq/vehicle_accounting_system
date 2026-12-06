@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import time
 import unicodedata
+from uuid import uuid4
 from contextlib import closing
 from pathlib import Path
 from typing import Callable
@@ -151,6 +152,18 @@ class AuthService:
         return recovery_code
 
     def login(self, login: str, password: str) -> str | None:
+        """Выполнить вход и при подключённом аудите записать исход без секретов."""
+        token = self._login_impl(login, password)
+        audit = getattr(self, "audit_log", None)
+        if audit is not None:
+            request_id = uuid4().hex
+            actor = self.resolve(token) if token else None
+            audit.emit("AUTH_OK" if token else "AUTH_REJECT", request_id,
+                       actor_id=f"U-{actor}" if actor else None,
+                       details={"reason_code": "BAD_CREDENTIALS"} if not token else None)
+        return token
+
+    def _login_impl(self, login: str, password: str) -> str | None:
         """Проверить пароль и вернуть случайный токен или единый отказ None."""
         try:
             normalized_login = self._normalize_login(login)

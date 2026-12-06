@@ -3,6 +3,7 @@
 import sys
 
 from app.config import load_settings
+from app.audit.audit_log import AuditLog, AuditUnavailable
 
 
 def build_startup_message(app_name: str, app_env: str) -> str:
@@ -17,7 +18,15 @@ def main() -> int:
     except RuntimeError as error:
         print(f"Ошибка конфигурации: {error}", file=sys.stderr)
         return 2
-    print(build_startup_message(settings.app_name, settings.app_env))
+    try:
+        audit = AuditLog(settings.audit_log_path)
+    except AuditUnavailable:
+        print("AUDIT_OPEN_FAILED", file=sys.stderr)
+        return 2
+    try:
+        print(build_startup_message(settings.app_name, settings.app_env))
+    finally:
+        audit.close()
     return 0
 
 

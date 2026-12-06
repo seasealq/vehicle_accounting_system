@@ -1,0 +1,58 @@
+{
+  "submitted": 1200,
+  "retained": 960,
+  "files": [
+    {
+      "file": "security.jsonl",
+      "bytes": 65280,
+      "records": 240,
+      "codes": {
+        "AUTH_OK": 0,
+        "AUTH_REJECT": 0,
+        "READ_OK": 240,
+        "ACCESS_REJECT": 0,
+        "DATA_INTEGRITY_ERROR": 0,
+        "INTERNAL_ERROR": 0
+      }
+    },
+    {
+      "file": "security.jsonl.1",
+      "bytes": 65280,
+      "records": 240,
+      "codes": {
+        "AUTH_OK": 0,
+        "AUTH_REJECT": 0,
+        "READ_OK": 240,
+        "ACCESS_REJECT": 0,
+        "DATA_INTEGRITY_ERROR": 0,
+        "INTERNAL_ERROR": 0
+      }
+    },
+    {
+      "file": "security.jsonl.2",
+      "bytes": 65280,
+      "records": 240,
+      "codes": {
+        "AUTH_OK": 0,
+        "AUTH_REJECT": 0,
+        "READ_OK": 240,
+        "ACCESS_REJECT": 0,
+        "DATA_INTEGRITY_ERROR": 0,
+        "INTERNAL_ERROR": 0
+      }
+    },
+    {
+      "file": "security.jsonl.3",
+      "bytes": 65280,
+      "records": 240,
+      "codes": {
+        "AUTH_OK": 0,
+        "AUTH_REJECT": 0,
+        "READ_OK": 240,
+        "ACCESS_REJECT": 0,
+        "DATA_INTEGRITY_ERROR": 0,
+        "INTERNAL_ERROR": 0
+      }
+    }
+  ]
+}

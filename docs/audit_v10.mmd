@@ -1,0 +1,14 @@
+flowchart LR
+  Client[Синтетический запрос] --> Auth[AuthService v0.7]
+  Auth -->|проверенный session/user ID| Access[AccessService v0.8]
+  Access -->|сначала RBAC и owner check| DB[(SQLite requests)]
+  DB --> Crypto[AES-GCM private_note v0.9]
+  Crypto --> Safe[safe_read: контролируемый ответ]
+  Safe -->|событие + request_id| Audit[AuditLog JSONL]
+  Audit --> Rotate[65 536 байт, 3 backup]
+  Safe -->|200 / 403 / 500 / 503| Client
+  Audit -. HMAC закрытой копии, процедура .-> Archive[Доверенное хранение эталона]
+  boundary1{{Граница приложения}}
+  boundary2{{Доверенный архивный контур}}
+  classDef planned stroke-dasharray: 5 5;
+  class Archive planned;

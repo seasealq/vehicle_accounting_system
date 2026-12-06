@@ -16,6 +16,7 @@ class Settings:
     app_env: str
     secret_key: str
     pr9_data_key: bytes = field(repr=False)
+    audit_log_path: str = "logs/security.jsonl"
 
 
 def load_settings() -> Settings:
@@ -26,10 +27,13 @@ def load_settings() -> Settings:
     app_env = os.getenv("APP_ENV", "development").strip().lower()
     secret_key = os.getenv("APP_SECRET_KEY", "")
     data_key_hex = os.getenv("PR9_DATA_KEY_HEX", "")
+    audit_log_path = os.getenv("AUDIT_LOG_PATH", "logs/security.jsonl").strip()
     allowed_environments = {"development", "testing", "production"}
 
     if not app_name:
         raise RuntimeError("Название приложения не может быть пустым")
+    if not audit_log_path:
+        raise RuntimeError("AUDIT_LOG_PATH не может быть пустым")
     if app_env not in allowed_environments:
         raise RuntimeError("Недопустимое значение APP_ENV")
     if len(secret_key) < 32:
@@ -44,4 +48,5 @@ def load_settings() -> Settings:
         app_env=app_env,
         secret_key=secret_key,
         pr9_data_key=pr9_data_key,
+        audit_log_path=audit_log_path,
     )

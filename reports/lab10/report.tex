@@ -1,0 +1,90 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\setmainfont{STIX Two Text}[AutoFakeBold=1.5]
+\setmonofont{Menlo}
+\newfontfamily\cyrillicfonttt{Menlo}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{graphicx,longtable,tabularx,array,booktabs,float,caption,enumitem,pdflscape,listings,tikz,hyperref}
+\usetikzlibrary{positioning,arrows.meta}
+\hypersetup{hidelinks}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,frame=single}
+\setlength{\parindent}{1.25cm}\setlength{\parskip}{0.25em}\setlength{\emergencystretch}{2em}\renewcommand{\arraystretch}{1.16}
+\begin{document}
+\begin{titlepage}\centering\vspace*{1.5cm}Практическая работа\\[3cm]
+{\Large\bfseries Отчёт по практической работе № 10}\\[0.6cm]
+{\large Безопасное журналирование и обработка ошибок}\\[2.5cm]
+\begin{tabular}{p{5.2cm}p{9cm}}Дисциплина: & Основы разработки защищённого программного обеспечения и компьютерных сетей\\Вариант: & 19 — система учёта транспортных средств организации\\Исходная версия: & v0.9\\Результат: & v1.0\\Студент: & Мостовая Полина Андреевна\\Группа: & ИУСбд-02-23\\\end{tabular}\\[3cm]2026\end{titlepage}
+\pagenumbering{arabic}\tableofcontents\clearpage
+\section{Цель, объект и среда}
+Цель — реализовать структурированное журналирование событий безопасности, контролируемые ответы и исследовать фильтрацию, отказ записи, целостность закрытой копии и ротацию. Объект — подсистема аудита проекта; предмет — состав и полнота JSONL-записей, корреляция и устойчивость обработки ошибок. Используется существующее защищённое поле \texttt{requests.private\_note}. Реализация не является веб-сервисом: числа 200/403/500/503 — прикладные коды демонстрации.
+
+В проекте \texttt{Auth\allowbreak Service} хранит парольные проверочные значения и сеансы; \texttt{Access\allowbreak Service} проверяет текущую роль и владельца объекта, затем расшифровывает заметку через AES-GCM. Среда: macOS, Python 3.12 из \texttt{.venv}, SQLite стандартной библиотеки, pytest из зависимостей проекта.
+
+\section{Гипотезы и метод}
+До эксперимента сформулированы: H1 — JSON escaping не создаёт дополнительных физических строк, а ID проверяется; H2 — allowlist исключает маркеры и маскирует email; H3 — ответ коррелирует с событием; H4 — порог WARNING снижает полноту; H5 — отказ записи даёт 503 без данных и восстановление возвращает 200; H6 — неизменный HMAC-эталон обнаруживает модификации закрытой копии. A/B выполнены по три повтора; C/D/F — контрольные серии; E использует mock только на тестовом файловом объекте.
+
+\section{Схема и интеграция}
+Запись JSONL содержит schema\_version, UTC timestamp, уникальный event\_id, request\_id операции, event\_code, level, outcome, actor\_id, resource\_id и allowlist details. event\_id относится к отдельной записи, request\_id связывает события одной операции; он не совпадает с числовым ID заявки. Справочник: \texttt{AUTH\_OK} и \texttt{READ\_OK} — INFO/success; \texttt{AUTH\_REJECT} и \texttt{ACCESS\_REJECT} — WARNING/denied. \texttt{DATA\_INTEGRITY\_ERROR} и \texttt{INTERNAL\_ERROR} имеют уровень ERROR и исход failure.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=1.25cm,>=Stealth,every node/.style={draw,rounded corners,align=center,font=\small,minimum height=0.8cm}]
+\node (a) {AuthService\\v0.7}; \node[right=of a] (b) {AccessService\\v0.8}; \node[right=of b] (c) {SQLite + AES-GCM\\private\_note v0.9}; \node[below=of b] (d) {safe\_read\\200/403/500/503}; \node[right=of d] (e) {AuditLog\\JSONL + rotation};
+\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)|-(d);\draw[->](d)--(e);
+\end{tikzpicture}\caption{Интеграция журналирования с версиями v0.7–v0.9.}\end{figure}
+
+Пароли, токены и текст защищённой заметки не передаются в журнал. Дополнительные поля копируются только по allowlist; email превращается в [masked], неизвестные и вложенные поля отбрасываются, некорректный ID заменяется [invalid]. Ошибка записи при чтении отменяет выдачу данных и возвращает 503 с request\_id; резервный сигнал в stderr фиксирован. На POSIX каталог журнала создаётся с режимом 0700, сам файл — 0600.
+
+\section{Результаты A--F}
+\begin{longtable}{p{1.2cm}p{5.3cm}p{7.5cm}}\toprule Серия & Контроль/изменение & Наблюдение\\\midrule\endhead
+A & 3 повтора с CRLF & Обычная текстовая строка имела 2 физических строки; JSONL — одну; ID помечен как invalid.\\
+B & 3 маркера и email & Вход содержал 3 маркера; сохранённое событие не содержит их, email маскирован.\\
+C & Успех, отказ, integrity, runtime & 200/403/500/500; request\_id совпал с событием во всех 4 случаях; ошибки 500 различаются event\_code.\\
+D & INFO против WARNING & D0: 6/6 = 100\%; D1: 4/6 = 66,7\%; исключены AUTH\_OK и READ\_OK.\\
+E & До/во время/после отказа & 200 с данными; 503 без data и безопасный stderr; восстановление 200. В fault.jsonl две успешные записи.\\
+F & Исходный HMAC против копий & F0 совпал; F1 изменение, F2 удаление, F3 добавление, F4 перестановка — не совпали с неизменным эталоном.\\\bottomrule\end{longtable}
+
+CSV содержит 67 измерений для серий A--F: A0--A2 и B0--B1 выполнены в трёх повторах; C0--C3 — также в трёх повторах с фиксацией статуса, корреляции и маркеров. Это фактические данные локальной учебной модели. HMAC не доказывает свежесть архива и полноту событий, не поступивших до закрытия; ключ и эталон должны храниться отдельно от проверяемой копии.
+
+\section{Профиль П3: ротация}
+Отправлено 1200 READ\_OK с различными request\_id. В фактическом прогоне осталось 960 записей в четырёх сегментах: активный и три резервных файла, каждый содержит 240 записей по 65\,280 байт. Все строки разбираются как JSON. Ограниченный backupCount удаляет старейшие сегменты и не устанавливает гарантированный срок хранения. Для учебного архива принят проектный срок 90 дней: после закрытия сегмента рассчитывать HMAC, фиксировать порядковый номер и интервал, передавать файл и эталон в разные доверенные места, сверять пропуски и удалять после срока по утверждённой процедуре.
+
+\section{Проверки, ограничения и вывод}
+Полный локальный прогон: 204 passed, 9 subtests passed. Реальная интеграционная демонстрация подтвердила успешный вход и отказ входа, чтение поля владельцем со статусом 200, отказ недействительного сеанса 403 и отсутствие заметки в JSONL. Результаты относятся к локальным синтетическим данным; работа не проверяет многопроцессную запись, сетевое развертывание или устойчивость к внезапному отключению питания. Фильтрация WARNING понижает полноту успешных действий; для рабочего аудита выбран INFO.
+
+Прослеживаемость: TH-07/RS-07 и SEC-16 соотносятся с аудитом исходов, ротацией и П3; SEC-23/AT-25 — с AUTH\_OK/AUTH\_REJECT в AuthService; SEC-25/SEC-26/AT-28/AT-30 — с объектным запретом AccessService; SEC-31–SEC-33/AT-32/AT-33 — с AES-GCM и классификацией ошибок защищённого поля. Это подтверждает локальный учебный путь, но не защищённое централизованное хранилище D2.
+
+\section{Контрольные вопросы}
+\begin{enumerate}
+\item Ответ связывают с записью через request\_id.
+\item event\_id идентифицирует запись, request\_id — операцию.
+\item В обычной подстановке CRLF создаёт новую строку; JSON escaping сохраняет значение внутри одной физической строки.
+\item Allowlist копирует только явно разрешённые ключи, остальные исключаются.
+\item WARNING отбрасывает INFO-события успешных действий.
+\item Ошибка целостности отмечается DATA\_INTEGRITY\_ERROR, непредвиденный сбой — INTERNAL\_ERROR; клиент получает общий 500.
+\item 503 выбран, потому что успешное чтение без зарегистрированного события не возвращает защищённые данные.
+\item HMAC связывает точные байты и порядок; перестановка меняет проверяемое сообщение.
+\item Для актуальности нужен внешний доверенный номер/реестр последовательности архивов.
+\item Ротация ограничивает доступность старых записей и требует отдельного архивирования.
+\end{enumerate}
+
+\section{Источники}
+\begin{enumerate}
+\item Kent K., Souppaya M. \textit{Guide to Computer Security Log Management}. NIST SP 800-92, 2006. DOI: \url{https://doi.org/10.6028/NIST.SP.800-92}.
+\item Bray T. \textit{The JavaScript Object Notation (JSON) Data Interchange Format}. RFC 8259, 2017. \url{https://www.rfc-editor.org/rfc/rfc8259}.
+\item Python Software Foundation. \textit{logging.handlers — Logging handlers}, документация Python. \url{https://docs.python.org/3/library/logging.handlers.html}.
+\item Python Software Foundation. \textit{json — JSON encoder and decoder}, документация Python. \url{https://docs.python.org/3/library/json.html}.
+\end{enumerate}
+
+\section{Приложение: подлинные снимки}
+Снимки предоставлены студентом и показывают фактический запуск проверок и профиль П3.
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{screenshots_manual/lab10_01_jsonl_filtering.png}\caption{Проверка JSONL и безопасной фильтрации.}\end{figure}
+% The compact user-provided P3 inventory is included as the final figure below;
+% the earlier full-page terminal capture remains archived in screenshots_manual.
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{screenshots_manual/lab10_03_rotation_checks.png}\caption{Автоматические проверки ротации.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth,height=0.16\textheight,keepaspectratio]{screenshots_manual/lab10_04_ab_observations.png}\caption{Серии A/B: представление CRLF, проверка ID, исключение маркеров и маскирование email.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth,height=0.16\textheight,keepaspectratio]{screenshots_manual/lab10_05_real_integration.png}\caption{Демонстрация AuthService, AccessService и чтения AES-GCM-поля.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth,height=0.16\textheight,keepaspectratio]{screenshots_manual/lab10_06_regression_version.png}\caption{Полный регрессионный набор и версия 1.0.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=0.92\textwidth,height=0.16\textheight,keepaspectratio]{screenshots_manual/lab10_07_rotation_summary.png}\caption{Краткая фактическая инвентаризация сегментов профиля П3.}\end{figure}
+\end{document}
